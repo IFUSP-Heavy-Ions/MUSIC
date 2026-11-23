@@ -44,10 +44,12 @@ EOS::EOS(const int eos_id_in) : eos_id(eos_id_in)  {
 //! tabulated EoS 24 needs to know which table); any other EoS as above.
 EOS::EOS(const int eos_id_in, const InitData &DATA_in) : eos_id(eos_id_in) {
     if (eos_id == 24) {
-        eos_ptr = std::unique_ptr<EOS_gp>(new EOS_gp(
+        std::unique_ptr<EOS_gp> gp(new EOS_gp(
             eos_id, DATA_in.EOS_gp_l, DATA_in.EOS_gp_sigma, DATA_in.T_sw,
             DATA_in.EOS_gp_type, DATA_in.EOS_gp_sample, DATA_in.gp_type,
             DATA_in.EOS_gp_mean));
+        gp->set_table_file(DATA_in.EOS_table_file);
+        eos_ptr = std::move(gp);
         eos_ptr->initialize_eos();
     } else {
         EOS other(eos_id_in);

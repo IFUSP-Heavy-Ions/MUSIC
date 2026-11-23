@@ -107,6 +107,7 @@ typedef struct init_data {
     std::string EOS_gp_sample; //!< s0, s1, ...
     std::string gp_type;       //!< constrained, unconstrained, training
     std::string EOS_gp_mean;   //!< GP mean folder of unconstrained samples
+    std::string EOS_table_file;  //!< EOS 24: table file; overrides EOS-gp/
     //! flag for boost invariant simulations
     bool boost_invariant;
 

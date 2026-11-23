@@ -2,7 +2,9 @@
 // sample of a Gaussian-process EoS ensemble, read from
 //   $HYDROPROGRAMPATH/EOS/EOS-gp/Tsw_<T_sw>/<gp_type>/[<EOS_gp_mean>/]
 //       l<EOS_gp_l>_s<EOS_gp_sigma>/eos_<EOS_gp_type>_<EOS_gp_sample>_l<l>_s<sigma>.dat
-// File: first line the number of rows N, then N rows of
+// or, if EOS_table_file is given, from that file (path as given).
+// File: first line the number of rows N (the rest of the line is ignored),
+// then N rows of
 //   e [GeV/fm^3]  T [GeV]  P [GeV/fm^3]  cs^2  s [1/fm^3]
 // on a non-uniform grid in e, increasing.  Linear interpolation inside the
 // table; above it an exponential approach to fixed asymptotic values.
@@ -25,6 +27,7 @@ class EOS_gp : public EOS_base {
     std::string sample;
     std::string gp_type;
     std::string mean;
+    std::string table_file;  // explicit table; empty: the EOS-gp/ layout
 
     // tables of this EoS only (the base class frees pressure_tb and
     // temperature_tb; these three are freed here)
@@ -38,6 +41,7 @@ class EOS_gp : public EOS_base {
            const std::string &gp_type_in, const std::string &mean_in);
     ~EOS_gp();
 
+    void set_table_file(const std::string &file) { table_file = file; }
     std::string table_path() const;
 
     void initialize_eos();

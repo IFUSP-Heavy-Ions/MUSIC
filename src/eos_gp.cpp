@@ -42,6 +42,7 @@ EOS_gp::~EOS_gp() {
 }
 
 std::string EOS_gp::table_path() const {
+    if (!table_file.empty()) return table_file;
     std::ostringstream path;
     path << get_hydro_env_path() << "/EOS/EOS-gp/Tsw_" << T_sw << "/"
          << gp_type << "/";

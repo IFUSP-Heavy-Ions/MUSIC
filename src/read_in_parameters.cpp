@@ -304,6 +304,10 @@ InitData read_in_parameters(std::string input_file) {
         parameter_list.gp_type = (tempinput != "empty") ? tempinput : "constrained";
         tempinput = Util::StringFind4(input_file, "EOS_gp_mean");
         parameter_list.EOS_gp_mean = (tempinput != "empty") ? tempinput : "0_3";
+        // an explicit table (path as given, relative to the working
+        // directory) instead of the EOS-gp/ layout above
+        tempinput = Util::StringFind4(input_file, "EOS_table_file");
+        parameter_list.EOS_table_file = (tempinput != "empty") ? tempinput : "";
         if (parameter_list.EOS_gp_l <= 0 || parameter_list.EOS_gp_sigma <= 0) {
             music_message << "Invalid EOS_gp parameters: l="
                           << parameter_list.EOS_gp_l
