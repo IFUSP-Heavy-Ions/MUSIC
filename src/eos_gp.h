@@ -8,12 +8,19 @@
 //   e [GeV/fm^3]  T [GeV]  P [GeV/fm^3]  cs^2  s [1/fm^3]
 // on a non-uniform grid in e, increasing.  Linear interpolation inside the
 // table; above it an exponential approach to fixed asymptotic values.
+// Rows are found in O(1) through an index over the bit pattern of e (which
+// increases with e for e > 0, roughly like log2 e; built when the table is
+// read), and P, dP/de and cs^2 come from one row search, with
+// dP/de the slope of the bracketing segment (as interpolate1D_with_gradients
+// does for the uniform tables of the other EoS).
 // Ported from luizafperin/MUSIC (branch main, ad67922, Luiza Perin).
 
 #ifndef SRC_EOS_GP_H_
 #define SRC_EOS_GP_H_
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "eos_base.h"
 
@@ -34,6 +41,18 @@ class EOS_gp : public EOS_base {
     double ***cs2_tb = nullptr;
     double ***entropy_tb = nullptr;
     double ***energy_tb = nullptr;
+
+    // O(1) row search: the row bracketing e starts at
+    // row_of_bin_[(bits(e) - bits_lo_) >> bin_shift_]
+    std::vector<int> row_of_bin_;
+    int first_positive_row_ = 0;
+    uint64_t bits_lo_ = 0;
+    int bin_shift_ = 0;
+    void build_row_index();
+    //! i with e_i <= e < e_{i+1}, for e_0 <= e < e_{N-1}
+    int find_row(double e) const;
+    //! table value at e (1/fm^4), as interpolate1D_nonuniform
+    double lookup(double e, double ***table, double asymptotic_value) const;
 
  public:
     EOS_gp(const int eos_id_in, int l_in, int sigma_in, int T_sw_in,

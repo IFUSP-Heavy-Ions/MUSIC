@@ -3,7 +3,9 @@
 
 #include "eos_gp.h"
 
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -115,52 +117,141 @@ void EOS_gp::initialize_eos() {
                       << " GeV/fm^3";
         music_message.flush("info");
     }
+    build_row_index();
 }
 
+namespace {
+//! the bit pattern of a double; for e > 0 it increases with e
+inline uint64_t bits_of(double e) {
+    uint64_t b;
+    std::memcpy(&b, &e, sizeof b);
+    return b;
+}
+inline double double_of(uint64_t b) {
+    double e;
+    std::memcpy(&e, &b, sizeof e);
+    return e;
+}
+}  // namespace
+
+void EOS_gp::build_row_index() {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    first_positive_row_ = 0;
+    while (first_positive_row_ < N - 1 && xe[first_positive_row_] <= 0.0) {
+        first_positive_row_++;
+    }
+    bits_lo_ = bits_of(xe[first_positive_row_]);
+    const uint64_t span = bits_of(xe[N - 1]) - bits_lo_;
+    // about four bins per row (at most 2^22 bins)
+    const uint64_t target = std::max<uint64_t>(
+        1, std::min<uint64_t>(4ULL*(N - first_positive_row_), 1ULL << 22));
+    bin_shift_ = 0;
+    while ((span >> bin_shift_) > target) bin_shift_++;
+    const uint64_t n_bins = (span >> bin_shift_) + 1;
+    row_of_bin_.assign(n_bins, first_positive_row_);
+    int i = first_positive_row_;
+    for (uint64_t k = 0; k < n_bins; k++) {
+        // the last row at or below the lower edge of bin k
+        const double edge = double_of(bits_lo_ + (k << bin_shift_));
+        while (i + 1 < N - 1 && xe[i + 1] <= edge) i++;
+        row_of_bin_[k] = i;
+    }
+}
+
+int EOS_gp::find_row(double e) const {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    int i;
+    if (e < xe[first_positive_row_]) {
+        i = std::max(0, first_positive_row_ - 1);
+        while (i > 0 && xe[i] > e) i--;
+    } else {
+        uint64_t k = (bits_of(e) - bits_lo_) >> bin_shift_;
+        if (k >= row_of_bin_.size()) k = row_of_bin_.size() - 1;
+        i = row_of_bin_[k];
+    }
+    while (i < N - 2 && xe[i + 1] <= e) i++;
+    return i;
+}
+
+double EOS_gp::lookup(double e, double ***table,
+                      double asymptotic_value) const {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    if (e < xe[0] || e >= xe[N - 1]) {
+        // below (error) or above (extrapolation) the table
+        return interpolate1D_nonuniform(e, 0, energy_tb, table,
+                                        asymptotic_value);
+    }
+    const double *ye = table[0][0];
+    const int i = find_row(e);
+    const double frac = (e - xe[i])/(xe[i + 1] - xe[i]);
+    return ye[i]*(1.0 - frac) + ye[i + 1]*frac;
+}
+
+//! dP/de: the slope of the table segment holding e (outside the table, a
+//! finite difference of the extrapolated pressure)
 double EOS_gp::p_e_func(double e, double rhob, double rhoq,
                         double rhos) const {
-    return get_dpOverde3(e, rhob);
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    if (e < xe[0] || e >= xe[N - 1]) return get_dpOverde3(e, rhob);
+    const double *P = pressure_tb[0][0];
+    const int i = find_row(e);
+    return (P[i + 1] - P[i])/(xe[i + 1] - xe[i]);
 }
 
 void EOS_gp::get_pressure_with_gradients(
     double epsilon, double rhob, double rhoq, double rhos, double &p,
     double &dpde, double &dpdrhob, double &dpdrhoq, double &dpdrhos) const {
-    p = get_pressure(epsilon, rhob);
-    dpde = p_e_func(epsilon, rhob);
-    dpdrhob = 0.0;  // mu_B = 0 EoS
-    dpdrhoq = 0.0;
-    dpdrhos = 0.0;
+    double cs2;
+    get_pressure_with_gradients_and_cs2(epsilon, rhob, rhoq, rhos, p, dpde,
+                                        dpdrhob, dpdrhoq, dpdrhos, cs2);
 }
 
 void EOS_gp::get_pressure_with_gradients_and_cs2(
     double epsilon, double rhob, double rhoq, double rhos, double &p,
     double &dpde, double &dpdrhob, double &dpdrhoq, double &dpdrhos,
     double &cs2) const {
-    // the tabulated cs^2, as in the original implementation
-    get_pressure_with_gradients(epsilon, rhob, rhoq, rhos, p, dpde, dpdrhob,
-                                dpdrhoq, dpdrhos);
-    cs2 = get_cs2(epsilon, rhob);
+    // one row search for P, dP/de and the tabulated cs^2
+    dpdrhob = 0.0;  // mu_B = 0 EoS
+    dpdrhoq = 0.0;
+    dpdrhos = 0.0;
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    if (epsilon < xe[0] || epsilon >= xe[N - 1]) {
+        p = get_pressure(epsilon, rhob);
+        dpde = get_dpOverde3(epsilon, rhob);
+        cs2 = get_cs2(epsilon, rhob);
+        return;
+    }
+    const double *P = pressure_tb[0][0];
+    const double *C = cs2_tb[0][0];
+    const int i = find_row(epsilon);
+    const double frac = (epsilon - xe[i])/(xe[i + 1] - xe[i]);
+    p = std::max(Util::small_eps, P[i]*(1.0 - frac) + P[i + 1]*frac);
+    dpde = (P[i + 1] - P[i])/(xe[i + 1] - xe[i]);
+    cs2 = std::max(Util::small_eps, C[i]*(1.0 - frac) + C[i + 1]*frac);
 }
 
 //! local temperature [1/fm] from e [1/fm^4]
 double EOS_gp::get_temperature(double e, double rhob, double rhoq,
                                double rhos) const {
-    double T = interpolate1D_nonuniform(e, 0, energy_tb, temperature_tb,
-                                        7000.);
+    double T = lookup(e, temperature_tb, 7000.);
     return std::max(Util::small_eps, T);
 }
 
 //! local pressure [1/fm^4] from e [1/fm^4]
 double EOS_gp::get_pressure(double e, double rhob, double rhoq,
                             double rhos) const {
-    double f = interpolate1D_nonuniform(e, 0, energy_tb, pressure_tb,
-                                        200. / Util::hbarc);
+    double f = lookup(e, pressure_tb, 200. / Util::hbarc);
     return std::max(Util::small_eps, f);
 }
 
 double EOS_gp::get_cs2(double e, double rhob, double rhoq,
                        double rhos) const {
-    double f = interpolate1D_nonuniform(e, 0, energy_tb, cs2_tb, 0.333);
+    double f = lookup(e, cs2_tb, 0.333);
     return std::max(Util::small_eps, f);
 }
 
