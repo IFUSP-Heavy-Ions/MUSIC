@@ -599,7 +599,10 @@ double Diss::Make_uPiSource(const double tau, const Cell_small &grid_pt,
 
     // defining bulk relaxation time and additional transport coefficients
     // Bulk relaxation time from kinetic theory
-    double csfactor = std::max(1./3. - cs2, small_eps);
+    // |1/3 - cs2|: the relaxation time must stay finite on both sides of
+    // the conformal value.  Without the absolute value every cs2 >= 1/3
+    // gave csfactor = small_eps, i.e. the 10 fm cap below.
+    double csfactor = std::max(std::abs(1./3. - cs2), small_eps);
     Bulk_Relax_time = (transport_coeffs_.get_bulk_relax_time_factor()
                        /(csfactor*csfactor)
                        /std::max(epsilon + pressure, small_eps)*bulk);
