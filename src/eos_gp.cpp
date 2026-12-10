@@ -211,6 +211,47 @@ double EOS_gp::interpolate1D_nonuniform(
     return ye[i]*(1.0 - frac) + ye[i + 1]*frac;
 }
 
+double EOS_gp::table_value(double e, const EosTable &table) const {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    const double *ye = table[0][0];
+    if (e >= xe[N - 1]) return ye[N - 1];
+    const int i = find_row(e);
+    const double frac = (e - xe[i]) / (xe[i + 1] - xe[i]);
+    return ye[i] * (1.0 - frac) + ye[i + 1] * frac;
+}
+
+void EOS_gp::resampled_tables(
+    double dLnE, std::vector<double> &e, std::vector<double> &p,
+    std::vector<double> &T, std::vector<double> &cs2, double v0[3]) const {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    const double e0 = xe[first_positive_row_];
+    const double eTop = xe[N - 1];
+    const double lnSpan = std::log(eTop / e0);
+    const int n = std::max(2, static_cast<int>(std::ceil(lnSpan / dLnE)) + 1);
+    const double dLn = lnSpan / (n - 1);
+    e.resize(n);
+    p.resize(n);
+    T.resize(n);
+    cs2.resize(n);
+    for (int i = 0; i < n; i++) {
+        double ei = e0 * std::exp(i * dLn);
+        if (i == 0) ei = e0;
+        if (i == n - 1) ei = eTop;
+        e[i] = ei;
+        // as get_pressure, get_temperature and get_cs2 inside the table
+        p[i] = std::max(Util::small_eps, table_value(ei, pressure_tb));
+        T[i] = std::max(Util::small_eps, table_value(ei, temperature_tb));
+        cs2[i] = std::max(Util::small_eps, table_value(ei, cs2_tb));
+    }
+    // below e_0: linear from the e = 0 row (0 if the table has none)
+    const bool zeroRow = (first_positive_row_ > 0 && xe[0] == 0.0);
+    v0[0] = zeroRow ? pressure_tb[0][0][0] : 0.0;
+    v0[1] = zeroRow ? temperature_tb[0][0][0] : 0.0;
+    v0[2] = zeroRow ? cs2_tb[0][0][0] : 0.0;
+}
+
 //! dP/de: the slope of the table segment holding e (outside the table, a
 //! finite difference of the extrapolated pressure)
 double EOS_gp::p_e_func(double e, double rhob, double rhoq,

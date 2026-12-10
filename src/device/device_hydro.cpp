@@ -15,6 +15,7 @@
 
 #include "../eos.h"
 #include "../eos_4D.h"
+#include "../eos_gp.h"
 #include "../eos_idealgas.h"
 #include "../fields.h"
 #include "../grid_info.h"
@@ -566,7 +567,8 @@ DeviceHydro::~DeviceHydro() {
 
 std::string DeviceHydro::unsupportedReason() const {
     const int id = eos_.get_eos_id();
-    if (!(id == 0 || id == 9 || id == 91 || (id >= 10 && id <= 14) || id == 20))
+    if (!(id == 0 || id == 9 || id == 91 || (id >= 10 && id <= 14) || id == 20
+          || id == 24))
         return ("EoS " + std::to_string(id) + " is not on the device yet");
     if (!DATA.viscosity_flag) return ("");
     if (DATA.T_dependent_shear_to_s == 23 || DATA.T_dependent_bulk_to_s == 23)
@@ -575,6 +577,10 @@ std::string DeviceHydro::unsupportedReason() const {
 }
 
 namespace {
+//! the node spacing in ln e of the device EoS 24 (type 4): ~1.4e5 nodes for
+//! a table from T = 10 MeV to 5 GeV, P and T within ~3e-6 of the host
+constexpr double kEosGpDLnE = 2.5e-4;
+
 template <typename Real>
 void fillEos(
     const EOS &eos, bool withThermal, std::vector<unsigned char> &descOut,
@@ -582,8 +588,41 @@ void fillEos(
     EosDesc<Real> d;
     std::memset(&d, 0, sizeof(d));
     const int id = eos.get_eos_id();
-    d.type = (id == 0 ? 0 : (id == 9 || id == 91 ? 1 : (id == 20 ? 3 : 2)));
+    d.type =
+        (id == 0 ? 0
+                 : (id == 9 || id == 91 ? 1
+                                        : (id == 20 ? 3 : (id == 24 ? 4 : 2))));
     std::vector<Real> table;
+    if (d.type == 4) {
+        // EOS_gp: its table resampled on nodes evenly spaced in ln e
+        const EOS_gp *gp = dynamic_cast<const EOS_gp *>(&eos.get_eos_base());
+        if (gp == nullptr) {
+            err = "EoS 24 is not EOS_gp";
+            return;
+        }
+        std::vector<double> e, p, T, cs2;
+        double v0[3];
+        gp->resampled_tables(kEosGpDLnE, e, p, T, cs2, v0);
+        const size_t n = e.size();
+        if (4 * n > static_cast<size_t>(INT_MAX)) {
+            err = "the EoS 24 table does not fit the device index";
+            return;
+        }
+        d.gpOffset = 0;
+        d.gpN = static_cast<int>(n);
+        d.gpLnE0 = Real(std::log(e[0]));
+        d.gpDLnE = Real(std::log(e[n - 1] / e[0]) / (n - 1));
+        for (int k = 0; k < 3; k++) d.gpV0[k] = Real(v0[k]);
+        table.reserve(4 * n);
+        for (const std::vector<double> *v : {&e, &p, &T, &cs2}) {
+            for (double x : *v) table.push_back(Real(x));
+        }
+        descOut.resize(sizeof(d));
+        std::memcpy(descOut.data(), &d, sizeof(d));
+        tableOut.resize(table.size() * sizeof(Real));
+        std::memcpy(tableOut.data(), table.data(), tableOut.size());
+        return;
+    }
     if (d.type == 3) {
         // EOS_4D: T5diff_ in Real, then the float tables, written straight
         // into tableOut (P alone is 73 MB)
@@ -898,7 +937,9 @@ std::string DeviceHydro::specKey() const {
     const int id = eos_.get_eos_id();
     // as in fillEos
     const int eosType =
-        (id == 0 ? 0 : (id == 9 || id == 91 ? 1 : (id == 20 ? 3 : 2)));
+        (id == 0 ? 0
+                 : (id == 9 || id == 91 ? 1
+                                        : (id == 20 ? 3 : (id == 24 ? 4 : 2))));
     std::ostringstream k;
     k << "mode=" << P.mode << ";storeQ=" << P.storeQ << ";nComp=" << P.nComp
       << ";shear=" << P.shear << ";bulk=" << P.bulk

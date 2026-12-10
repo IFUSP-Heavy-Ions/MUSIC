@@ -8,6 +8,8 @@
 //   type 0: conformal ideal gas (EoS 0), P = e/3
 //   type 1: one (e) table, hotQCD (EoS 9, 91)
 //   type 2: (e, n_B) tables, NEOS (EoS 10 - 14)
+//   type 4: EOS_gp (EoS 24), its table resampled on nodes evenly spaced in
+//           ln e (EOS_gp::resampled_tables), linear in e between nodes
 
 #ifndef SRC_DEVICE_DEVICE_EOS_H_
 #define SRC_DEVICE_DEVICE_EOS_H_
@@ -49,6 +51,12 @@ struct EosDesc {
     float T04, mub04, muq04, mus04, dT4, dmub4, dmuq4, dmus4;
     float Tmax4, mubMax4, muqMax4, musMax4, TrefDilute4;
     Real alphaNf4, oneOverAlphaNf4;
+    // type 4: EOS_gp. gpN nodes e_i at tab[gpOffset], then P_i, T_i and
+    // c_s^2_i (gpN each); e_i ~ exp(gpLnE0 + i gpDLnE). Below e_0 each
+    // quantity is linear between its value at e = 0 (gpV0) and at e_0.
+    int gpOffset, gpN;
+    Real gpLnE0, gpDLnE;
+    Real gpV0[3];
 };
 
 template <typename Real>
@@ -230,6 +238,46 @@ MD_FN Real eosInterp1DAt(
     const Real t1 = tab[off + idx];
     const Real t2 = tab[off + idx + 1];
     return t1 * (Real(1) - frac) + t2 * frac;
+}
+
+// ----- EOS_gp (type 4): nodes evenly spaced in ln e ------------------------
+
+//! the node i with e_i <= e < e_{i+1} (0 <= i <= gpN - 2), for e >= e_0
+template <typename Real>
+MD_FN int eosGpRow(
+    MD_CONST const EosDesc<Real> &d, MD_GLOBAL const Real *tab, Real e) {
+    MD_GLOBAL const Real *x = tab + d.gpOffset;
+    int i = int((log(e) - d.gpLnE0) / d.gpDLnE);
+    i = dmin(d.gpN - 2, dmax(0, i));
+    // the rounding of the logarithm: one node either way
+    if (i > 0 && e < x[i]) i--;
+    if (i < d.gpN - 2 && e >= x[i + 1]) i++;
+    return i;
+}
+
+//! quantity k (0: P, 1: T, 2: c_s^2) at e, and its slope in e
+template <typename Real>
+MD_FN Real eosGpValue(
+    MD_CONST const EosDesc<Real> &d, MD_GLOBAL const Real *tab, int k, Real e,
+    MD_THREAD Real &slope) {
+    MD_GLOBAL const Real *x = tab + d.gpOffset;
+    MD_GLOBAL const Real *y = x + (k + 1) * d.gpN;
+    if (e < x[0]) {
+        const Real v0 = d.gpV0[k];
+        slope = (y[0] - v0) / x[0];
+        return v0 + slope * e;
+    }
+    const int i = eosGpRow(d, tab, e);
+    slope = (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
+    return y[i] + slope * (e - x[i]);
+}
+
+template <typename Real>
+MD_FN Real eosGpValue(
+    MD_CONST const EosDesc<Real> &d, MD_GLOBAL const Real *tab, int k,
+    Real e) {
+    Real slope;
+    return eosGpValue(d, tab, k, e, slope);
 }
 
 // ----- EOS_idealgas: x = mu_B / T at (e, n_B) -------------------------------
@@ -846,6 +894,19 @@ MD_FN Thermal<Real> eosThermal(
         t.s = dmax(smallEps, entropy);
         return (t);
     }
+    if (type == 4) {
+        // EOS_base::getThermalVariables with EOS_gp: mu = 0
+        const EosGrad<Real> g =
+            eosPressureGrad<Real, EosType>(d, tab, e, rhob, rhoq, rhos);
+        t.p = g.p;
+        t.dpde = g.dpde;
+        t.dpdrhob = g.dpdrhob;
+        t.cs2 = g.cs2;
+        t.T = dmax(smallEps, eosGpValue(d, tab, 1, e));
+        t.muB = Real(0.);
+        t.s = dmax(smallEps, (e + t.p) / (dmax(t.T, Real(0.)) + smallEps));
+        return (t);
+    }
     // EOS_base::getThermalVariables with EOS_hotQCD: mu = 0
     const EosGrad<Real> g =
         eosPressureGrad<Real, EosType>(d, tab, e, rhob, rhoq, rhos);
@@ -876,6 +937,7 @@ MD_FN Real eosPressure(
     if (type == 0) return Real(1) / Real(3) * e;
     if (type == 3) return eos4DPressure(d, tab, e, rhob, rhoq, rhos);
     if (type == 1) return dmax(smallEps, eosInterp1D(d, tab, e));
+    if (type == 4) return dmax(smallEps, eosGpValue(d, tab, 0, e));
     const int t = eosTableIdx(d, e);
     return dmax(smallEps, eosInterp2D(d, tab, e, fabs(rhob), t));
 }
@@ -897,6 +959,15 @@ MD_FN EosGrad<Real> eosPressureGrad(
         return g;
     }
     if (type == 3) return eos4DGrad(d, tab, e, rhob, rhoq, rhos);
+    if (type == 4) {
+        // EOS_gp::get_pressure_with_gradients_and_cs2: the tabulated c_s^2
+        Real dpde;
+        g.p = dmax(smallEps, eosGpValue(d, tab, 0, e, dpde));
+        g.dpde = dpde;
+        g.dpdrhob = Real(0);
+        g.cs2 = dmax(smallEps, eosGpValue(d, tab, 2, e));
+        return g;
+    }
     if (type == 1) {
         eosInterp1DGrad(d, tab, e, g.p, g.dpde);
         g.p = dmax(smallEps, g.p);
@@ -926,6 +997,12 @@ MD_FN void eosTMuB(
         const Real x = idealMuBOverT(d, tab, e, rhob);
         T = idealTofEX(d, e, x);
         muB = copysign(x * idealTofEX(d, e, x), rhob);
+        return;
+    }
+    if (type == 4) {
+        // EOS_gp: mu_B = 0
+        T = dmax(smallEps, eosGpValue(d, tab, 1, e));
+        muB = Real(0.);
         return;
     }
     if (type == 1) {
@@ -978,6 +1055,8 @@ MD_FN Real eosCs2(
     const Real smallEps = Real(1e-16);
     if (type == 0) return (Real(1.) / Real(3.));
     if (type == 3) return (eos4DGrad(d, tab, e, rhob, rhoq, rhos).cs2);
+    // EOS_gp::get_cs2: the tabulated c_s^2
+    if (type == 4) return (dmax(smallEps, eosGpValue(d, tab, 2, e)));
     // EOS_base::get_dpOverde3
     const Real de = dmax(Real(0.01), Real(0.01) * e);
     const Real eLeft = dmax(Real(1e-16), e - de);
