@@ -24,6 +24,7 @@ set (SOURCES
     eos_s95p.cpp
     eos_WB.cpp
     eos_hotQCD.cpp
+    eos_gp.cpp
     eos_best.cpp
     eos_neos.cpp
     eos_UH.cpp

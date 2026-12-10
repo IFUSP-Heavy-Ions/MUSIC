@@ -375,6 +375,32 @@ InitData read_in_parameters(std::string input_file) {
     // 18: UH-EOS
     // 20: NEoS-4D
     parameter_list.whichEOS = getParameter(input_file, "EOS_to_use", 9);
+    // EOS_to_use 24: which table of the tabulated (GP) EoS ensemble, or an
+    // explicit table file (EOS_table_file, path relative to the working
+    // directory) instead of the EOS-gp/ layout
+    if (parameter_list.whichEOS == 24) {
+        parameter_list.EOS_gp_l = getParameter(input_file, "EOS_gp_l", 400);
+        parameter_list.EOS_gp_sigma =
+            getParameter(input_file, "EOS_gp_sigma", 15);
+        parameter_list.T_sw = getParameter(input_file, "T_sw", 150);
+        parameter_list.EOS_gp_type =
+            Util::getStringParameter(input_file, "EOS_gp_type", "hrg");
+        parameter_list.EOS_gp_sample =
+            Util::getStringParameter(input_file, "EOS_gp_sample", "s0");
+        parameter_list.gp_type =
+            Util::getStringParameter(input_file, "gp_type", "constrained");
+        parameter_list.EOS_gp_mean =
+            Util::getStringParameter(input_file, "EOS_gp_mean", "0_3");
+        parameter_list.EOS_table_file =
+            Util::getStringParameter(input_file, "EOS_table_file", "");
+        if (parameter_list.EOS_gp_l <= 0 || parameter_list.EOS_gp_sigma <= 0) {
+            music_message << "Invalid EOS_gp parameters: l="
+                          << parameter_list.EOS_gp_l
+                          << ", sigma=" << parameter_list.EOS_gp_sigma;
+            music_message.flush("error");
+            exit(1);
+        }
+    }
 
     // Viscosity_Flag_Yes_1_No_0:   set to 0 for ideal hydro
     parameter_list.viscosity_flag =
@@ -982,7 +1008,7 @@ void check_parameters(InitData &parameter_list, std::string input_file) {
     }
 
     if ((parameter_list.whichEOS > 20 && parameter_list.whichEOS != 91
-         && parameter_list.whichEOS != 42)
+         && parameter_list.whichEOS != 42 && parameter_list.whichEOS != 24)
         || parameter_list.whichEOS < 0) {
         music_message << "EOS_to_use unspecified or invalid option: "
                       << parameter_list.whichEOS;
@@ -1534,6 +1560,14 @@ void writeParameterFile(
     field("sFactor", Util::shortestDouble(DATA.sFactor));
     field("preEqVisFactor", Util::shortestDouble(DATA.preEqVisFactor));
     field("whichEOS", std::to_string(DATA.whichEOS));
+    field("EOS_gp_l", std::to_string(DATA.EOS_gp_l));
+    field("EOS_gp_sigma", std::to_string(DATA.EOS_gp_sigma));
+    field("T_sw", std::to_string(DATA.T_sw));
+    field("EOS_gp_type", DATA.EOS_gp_type);
+    field("EOS_gp_sample", DATA.EOS_gp_sample);
+    field("gp_type", DATA.gp_type);
+    field("EOS_gp_mean", DATA.EOS_gp_mean);
+    field("EOS_table_file", DATA.EOS_table_file);
     field("boost_invariant", std::to_string(DATA.boost_invariant));
     field(
         "output_initial_density_profiles",

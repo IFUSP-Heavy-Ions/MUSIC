@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "data.h"
 #include "eos_base.h"
 
 //! This is a wrapper class for the equation of state
@@ -18,6 +19,9 @@ class EOS {
   public:
     EOS() = delete;
     EOS(const int eos_id_in);
+    //! the EoS with the settings it may need from the input file (the
+    //! tabulated EoS 24 needs to know which table); any other EoS as above
+    EOS(const int eos_id_in, const InitData &DATA_in);
 
     int get_eos_id() const { return (eos_id); }
     //! the EoS implementation, e.g. for its tables (the device EoS)

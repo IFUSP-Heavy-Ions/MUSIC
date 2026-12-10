@@ -1128,12 +1128,12 @@ struct ViscSolver {
         bulk = tc.zetaOverS(temperature, mu_B);
         bulk = bulk * (epsilon + pressure) / dmax(temperature, Real(1e-16));
         if (MD_RUN(P, bulkRelaxType) == 0) {
-            Real csfactor = dmax(Real(1.) / Real(3.) - cs2, Real(1e-16));
+            Real csfactor = dmax(fabs(Real(1.) / Real(3.) - cs2), Real(1e-16));
             Bulk_Relax_time =
                 (P.bulkRelaxFactor * bulk / (csfactor * csfactor)
                  / dmax(epsilon + pressure, Real(1e-16)));
         } else if (MD_RUN(P, bulkRelaxType) == 1) {
-            Real csfactor = dmax(Real(1.) / Real(3.) - cs2, Real(1e-16));
+            Real csfactor = dmax(fabs(Real(1.) / Real(3.) - cs2), Real(1e-16));
             Bulk_Relax_time =
                 (P.bulkRelaxFactor * bulk / csfactor
                  / dmax(epsilon + pressure, Real(1e-16)));
