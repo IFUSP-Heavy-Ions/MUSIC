@@ -184,6 +184,8 @@ hydro_dict = {
     'freeze_Ncell_y_step': 1,              # the step skipped in y direction
     'use_eps_for_freeze_out': 1,                  # flag to use energy density as criteria to find freeze-out surface 0: use temperature, 1: use energy density
 
+    'freezeout_max_utau': 500.,     # stop the run when a freeze-out surface cell has u^tau above it
+                                    # (sound runs stay below about 30); <= 0: no check
     'freeze_eps_flag': 0,           # flag for defining freeze out energy density (only for freezeoutMethod = 4)
                                     # 0: freeze out energy densities are equally spaced between 
                                     #    eps_freeze_min and eps_freeze_max for N_freeze_out surfaces

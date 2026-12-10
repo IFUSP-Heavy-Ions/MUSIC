@@ -746,6 +746,11 @@ InitData read_in_parameters(std::string input_file) {
     parameter_list.freeze_list_filename = Util::getStringParameter(
         input_file, "freeze_list_filename", "eps_freeze_list_s95p_v1.dat");
 
+    // freezeout_max_utau: stop the run when a freeze-out surface cell has
+    // u^tau above it (<= 0: no check)
+    parameter_list.freezeout_max_utau =
+        getParameter(input_file, "freezeout_max_utau", 500.);
+
     int temp_freeze_surface_binary =
         (getParameter(input_file, "freeze_surface_in_binary", 1));
     if (temp_freeze_surface_binary == 0) {
@@ -1751,6 +1756,8 @@ void writeParameterFile(
     field("eps_freeze_min", Util::shortestDouble(DATA.eps_freeze_min));
     field("eps_freeze_max", Util::shortestDouble(DATA.eps_freeze_max));
     field("freeze_eps_flag", std::to_string(DATA.freeze_eps_flag));
+    field(
+        "freezeout_max_utau", Util::shortestDouble(DATA.freezeout_max_utau));
     field("freeze_list_filename", DATA.freeze_list_filename);
     field(
         "freeze_surface_in_binary",

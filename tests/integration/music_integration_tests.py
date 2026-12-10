@@ -783,6 +783,39 @@ def test_freezeout_balance(r):
     report("|Py_surface| / E_hot", abs(flux["Py"]) / hot["E"], 1e-3)
 
 
+def test_freezeout_max_utau(r):
+    # a freeze-out surface cell with u^tau above freezeout_max_utau stops
+    # the run: the flow velocity of a sound surface is a few, and a runaway
+    # in a dilute region (thousands) would otherwise give a wrong surface
+    # with a normal-looking log
+    tau0, e_fo = 0.6, 0.3
+    wd = r.workdir("freezeout_max_utau")
+    x = _write_2d_fireball(wd, 41, 12.0, tau0)
+    log, _, _ = r.run(wd, _fireball_2d_params(x, tau0, e_fo))
+    check("All cells frozen out" in log, "the run did not freeze out fully")
+    utau = read_surface(wd)[:, 8]
+    print("    surface u^tau up to {:.4g} in {} cells".format(
+        utau.max(), len(utau)))
+    check(1.1 < utau.max() < 500., "unexpected u^tau on the surface")
+    limit = 0.5 * (1. + utau.max())
+
+    wd2 = r.workdir("freezeout_max_utau_stop")
+    _write_2d_fireball(wd2, 41, 12.0, tau0)
+    log, code, _ = r.run(
+        wd2, _fireball_2d_params(x, tau0, e_fo, freezeout_max_utau=limit),
+        expect_success=False)
+    check(code != 0, "u^tau above freezeout_max_utau did not stop the run")
+    check("> freezeout_max_utau" in log, "no message about the surface cell")
+    check("Finished." not in log, "the stopped run reports Finished.")
+    print("    limit {:.4g}: stopped with exit code {}".format(limit, code))
+
+    wd3 = r.workdir("freezeout_max_utau_off")
+    _write_2d_fireball(wd3, 41, 12.0, tau0)
+    r.run(wd3, _fireball_2d_params(x, tau0, e_fo, freezeout_max_utau=0.))
+    check(np.array_equal(read_surface(wd3), read_surface(wd)),
+          "freezeout_max_utau 0 changed the surface")
+
+
 def _fireball_2d_params(x, tau0, e_fo, **kw):
     params = base_params(
         Initial_profile=9, Initial_Distribution_input_filename="ic.dat",
@@ -2110,6 +2143,7 @@ TESTS = [
     ("vacuum_skip", test_vacuum_skip),
     ("parameter_file", test_parameter_file),
     ("freezeout_balance", test_freezeout_balance),
+    ("freezeout_max_utau", test_freezeout_max_utau),
     ("beastmode3", test_beastmode3),
     ("rerun", test_rerun),
     ("rerun_2d", test_rerun_2d),

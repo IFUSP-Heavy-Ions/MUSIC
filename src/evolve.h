@@ -135,6 +135,11 @@ class Evolve {
         Fields &arenaCurr, Fields &arenaPrev, double dtauRatio);
     void store_previous_step_for_freezeout(
         Fields &arenaCurr, Fields &arenaFreeze);
+    //! stops the run when the freeze-out surface cell at (tau, x, y, eta)
+    //! has u^tau above DATA.freezeout_max_utau, or not finite
+    void checkSurfaceUtau(
+        const double utau, const double tau, const double x, const double y,
+        const double eta);
     void regulate_qmu(
         const FlowVec u, const double q[], double q_regulated[]) const;
     void regulate_Wmunu(

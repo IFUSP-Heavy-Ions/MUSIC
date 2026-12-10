@@ -396,6 +396,12 @@ typedef struct init_data {
     int freeze_eps_flag;
     std::string freeze_list_filename;
     bool freeze_surface_in_binary;
+    //! a freeze-out surface cell with u^tau above this stops the run
+    //! (default 500; <= 0: no check). The surfaces of sound runs stay
+    //! below about 30. A much larger value means that the flow velocity
+    //! ran away in a dilute region, which gives a wrong surface without
+    //! any other message (doc/vacuum_skip.md)
+    double freezeout_max_utau;
 
     // for calculation of spectra
     bool pseudofreeze;  //! flag to compute spectra in pseudorapdity

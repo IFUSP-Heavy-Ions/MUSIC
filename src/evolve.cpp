@@ -1764,6 +1764,9 @@ int Evolve::FindFreezeOutSurface_Cornelius_XY(
                         }
                 auto fluid_center = four_dimension_linear_interpolation(
                     lattice_spacing, x_fraction, fluid_cube);
+                checkSurfaceUtau(
+                    fluid_center.u[0], tau_center, x_center, y_center,
+                    eta_center);
                 Cell_aux fluid_aux_center;
                 if (DATA.output_vorticity) {
                     fluid_aux_center = four_dimension_linear_interpolation(
@@ -2397,6 +2400,9 @@ int Evolve::FindFreezeOutSurface_boostinvariant_Cornelius(
                         arena_current.getCell(ix + fac_x, iy + fac_y, 0);
                     auto fluid_center = three_dimension_linear_interpolation(
                         lattice_spacing, x_fraction, fluid_cube);
+                    checkSurfaceUtau(
+                        fluid_center.u[0], tau_center, x_center, y_center,
+                        eta_center);
 
                     // reconstruct q^\tau from the transverality criteria
                     FlowVec u_flow = fluid_center.u;
@@ -2590,6 +2596,33 @@ int Evolve::FindFreezeOutSurface_boostinvariant_Cornelius(
 
     delete[] all_frozen;
     return (all_frozen_flag);
+}
+
+//! A freeze-out surface cell with u^tau above freezeout_max_utau (or not
+//! finite) stops the run. Surfaces of sound runs have u^tau of a few, up to
+//! about 30 in the early corona. A value in the thousands means that the
+//! flow velocity ran away in a dilute region and that the surface found
+//! there is not physical; nothing else reports it (doc/vacuum_skip.md).
+//! Cells off the surface are not checked: nearly empty cells far outside
+//! can reach a large u^tau for a few steps in a sound run. Neither is the
+//! equal-tau surface of the cold corona (Do_FreezeOut_lowtemp), whose flow
+//! is that of the initial condition.
+void Evolve::checkSurfaceUtau(
+    const double utau, const double tau, const double x, const double y,
+    const double eta) {
+    if (DATA.freezeout_max_utau <= 0.) return;
+    if (utau <= DATA.freezeout_max_utau) return;  // false for a NaN
+#pragma omp critical(checkSurfaceUtau)
+    {
+        music_message << "Freeze-out surface cell at tau = " << tau
+                      << " fm/c, x = " << x << " fm, y = " << y
+                      << " fm, eta = " << eta << " has u^tau = " << utau
+                      << " > freezeout_max_utau = " << DATA.freezeout_max_utau
+                      << ". The flow velocity ran away in a dilute region; "
+                      << "the freeze-out surface would be wrong. Exiting.";
+        music_message.flush("error");
+        exit(1);
+    }
 }
 
 void Evolve::regulate_qmu(

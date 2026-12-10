@@ -154,6 +154,24 @@ the second stage still copies the predictor. The event above then gives
 the surface of the run without skipping to 7 digits, and six other Pb-Pb
 events change by less than 0.03 % in v3 at no cost in time.
 
+### A run stops when u^tau on the surface is not physical
+
+The event above finished with a normal log. As a safeguard that does not
+depend on the cause, the Cornelius surface finders (2+1D and 3+1D) now
+stop the run with an error when a surface cell has u^tau above
+`freezeout_max_utau` (default 500; 0 or negative turns the check off), or
+not finite. Surfaces of sound runs stay far below: the largest u^tau in
+182 surfaces of the seven Pb-Pb events used here (old code and new, CPU
+and CUDA) is 29.5, in the early corona of an event with 0.4 fm nucleons
+that starts at tau = 0.2 fm/c, against 8.1e3 for the event above before
+the fix. With the fix taken out, that event now stops at tau = 1.38 fm/c
+with the position and u^tau of the cell in the log. The check is one
+comparison per surface cell and does not change the run time; a stopped
+run does not print "Finished." and exits with status 1. Cells off the
+surface are not checked, because nearly empty cells far outside reach a
+large u^tau for a few steps in sound runs too. Test: `freezeout_max_utau`
+in `tests/integration/music_integration_tests.py`.
+
 ## Defaults
 
 When `vacuumSkipEnergy` is not in the input file (or is negative), the
