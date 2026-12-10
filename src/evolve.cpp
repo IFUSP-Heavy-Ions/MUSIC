@@ -253,6 +253,14 @@ int Evolve::EvolveIt(
                  && 2. * DATA.delta_y <= maxFactor * dyInitial * (1. + 1e-9));
             const double minTransverseSpacing =
                 std::min(DATA.delta_x, DATA.delta_y);
+            // the time step may double while the doubled step stays within
+            // dx/5. The tolerance makes dx/dtau = 10 exactly (dx = 0.2 fm
+            // at dtau = 0.02 fm/c) double whatever the rounding of dx read
+            // from the initial profile, as the fixed schedule of the older
+            // versions did.
+            const bool cflAllowsDoubling =
+                (minTransverseSpacing / (2. * DATA.delta_tau)
+                 > 5. * (1. - 1e-9));
             bool doubleDtau = false;
             bool coarsenGrid = false;
             if (dynamicCoarsen) {
@@ -287,11 +295,9 @@ int Evolve::EvolveIt(
                 doubleDtau =
                     canDoubleDtau
                     && (coarsenGrid
-                        || (it % NtauBlock == 0
-                            && minTransverseSpacing / (2. * DATA.delta_tau)
-                                   > 5));
+                        || (it % NtauBlock == 0 && cflAllowsDoubling));
             } else if (it % NtauBlock == 0) {
-                if (minTransverseSpacing / (2. * DATA.delta_tau) > 5) {
+                if (cflAllowsDoubling) {
                     doubleDtau = canDoubleDtau;
                 } else if (DATA.beastMode == 3 && DATA.delta_tau < 0.05) {
                     // maximum delta_tau < 0.1 fm/c
