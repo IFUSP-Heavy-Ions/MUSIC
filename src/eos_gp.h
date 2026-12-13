@@ -36,11 +36,11 @@ class EOS_gp : public EOS_base {
     std::string mean;
     std::string table_file;  // explicit table; empty: the EOS-gp/ layout
 
-    // tables of this EoS only (the base class frees pressure_tb and
-    // temperature_tb; these three are freed here)
-    double ***cs2_tb = nullptr;
-    double ***entropy_tb = nullptr;
-    double ***energy_tb = nullptr;
+    // tables of this EoS only (pressure_tb and temperature_tb are in
+    // EOS_base)
+    EosTable cs2_tb;
+    EosTable entropy_tb;
+    EosTable energy_tb;
 
     // O(1) row search: the row bracketing e starts at
     // row_of_bin_[(bits(e) - bits_lo_) >> bin_shift_]
@@ -51,14 +51,22 @@ class EOS_gp : public EOS_base {
     void build_row_index();
     //! i with e_i <= e < e_{i+1}, for e_0 <= e < e_{N-1}
     int find_row(double e) const;
+    //! table value at e inside the table (e_0 <= e <= e_{N-1}), linear in e
+    double table_value(double e, const EosTable &table) const;
     //! table value at e (1/fm^4), as interpolate1D_nonuniform
-    double lookup(double e, double ***table, double asymptotic_value) const;
+    double lookup(
+        double e, const EosTable &table, double asymptotic_value) const;
+    //! y(e) from the tables x[i], y[i] on a non-uniform, increasing grid in
+    //! e; above the table an exponential approach to asymptotic_value
+    double interpolate1D_nonuniform(
+        double e, const EosTable &table_x, const EosTable &table_y,
+        double asymptotic_value) const;
 
  public:
     EOS_gp(const int eos_id_in, int l_in, int sigma_in, int T_sw_in,
            const std::string &eos_type_in, const std::string &sample_in,
            const std::string &gp_type_in, const std::string &mean_in);
-    ~EOS_gp();
+    ~EOS_gp() = default;
 
     void set_table_file(const std::string &file) { table_file = file; }
     std::string table_path() const;
@@ -87,6 +95,18 @@ class EOS_gp : public EOS_base {
         double &cs2) const;
 
     void check_eos() const { check_eos_no_muB(); }
+
+    //! The tables on nodes evenly spaced in ln e, for the device EoS (type
+    //! 4): e_i (1/fm^4) from the first e > 0 of the table to its last, with
+    //! P_i, T_i (1/fm^4, 1/fm) and c_s^2_i as get_pressure, get_temperature
+    //! and get_cs2 give them there; v0 holds P, T, c_s^2 at e = 0 (below
+    //! e_0 the host interpolates linearly from them). Between two nodes the
+    //! device interpolates linearly in e, as the host does between rows, so
+    //! the two differ only where a row of the table falls between nodes.
+    void resampled_tables(
+        double dLnE, std::vector<double> &e, std::vector<double> &p,
+        std::vector<double> &T, std::vector<double> &cs2,
+        double v0[3]) const;
 };
 
 #endif  // SRC_EOS_GP_H_

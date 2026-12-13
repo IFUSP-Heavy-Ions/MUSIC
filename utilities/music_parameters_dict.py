@@ -80,7 +80,7 @@ hydro_dict = {
                                         # need to be set to some large enough number
     'Delta_Tau': 0.04,                  # time step to use in the evolution [fm/c]
     'Eta_grid_size': 14.0,              # spatial rapidity range
-                                        # [-Eta_grid_size/2, Eta_grid_size/2 - delta_eta]
+                                        # [-Eta_grid_size/2, Eta_grid_size/2]
     'Grid_size_in_eta': 4,              # number of the grid points in spatial rapidity direction
                                         # have at least 4 cells per processor.
                                         # Must be an even number.
@@ -107,8 +107,15 @@ hydro_dict = {
                       # 10: lattice EOS at finite muB (from A. Monnai)
     'check_eos': 0,   # switch to out check files for EoS
     'Minmod_Theta': 1.8,     # theta parameter in the min-mod like limiter
+    'face_reconstruction': 0,  # KT faces limit: 0 tau T^{tau mu}, 1 e, n, u^i
+                               # (MUSIC's default is 1 when beastMode > 0)
     'Runge_Kutta_order': 2,  # order of Runge_Kutta for temporal evolution (must be 1 or 2)
     'boost_invariant': 0,    # initial condition is boost invariant
+    'vacuumSkipEnergy': -1,  # GeV/fm^3: interior faces whose stencil is below it
+                             # get zero flux and cells whose stencil is below it
+                             # skip the viscous update (doc/vacuum_skip.md).
+                             # 0: off; negative: the default of beastMode,
+                             # 1e-8 (beastMode 0), 1e-6 (1), 1e-4 (>= 2)
 
     #viscosity and diffusion options
     'Viscosity_Flag_Yes_1_No_0': 1,               # turn on viscosity in the evolution
@@ -122,6 +129,35 @@ hydro_dict = {
     'kappa_coefficient': 0.0,                     # constant in the baryon diffusion coefficient
 
     'output_hydro_debug_info': 1,                 # flag to output additional evolution information for debuging
+    'turn_on_EM_emission': 0,                        # compute thermal photons and dileptons in memory
+    'emission_parameter_file': 'photonParameters.input', # photonEmission_hydroInterface settings
+    'emission_every_N_timesteps': 1,             # hydro steps represented by one emission slice (halved with each beastMode dtau doubling)
+    'emission_every_N_x': 1,                     # hydro cells represented by one sample in x (halved with each beastMode 3 coarsening)
+    'emission_every_N_y': 1,                     # hydro cells represented by one sample in y (halved with each beastMode 3 coarsening)
+    'emission_every_N_eta': 1,                   # hydro cells represented by one sample in eta_s (3D)
+    'emission_emin': 0.0,                        # emit from cells with e > emission_emin (GeV/fm^3); hydro runs until all cells are below it
+    'EM_Rate_T_sw': 0.180,                       # lower QGP/hadron-gas switching temperature (GeV)
+    'EM_Rate_T_sw_high': 0.0,                    # upper switching temperature (GeV), 0 uses EM_Rate_T_sw
+    'EM_include_viscosity': 1,                   # include viscous photon corrections
+    'EM_turn_on_muB': 1,                         # include baryon chemical potential in the rates
+    'EM_photon_q_i': 0.2,                        # minimum transverse momentum for photons and dileptons (GeV)
+    'EM_photon_q_f': 4.0,                        # maximum transverse momentum for photons and dileptons (GeV)
+    'EM_photon_y_i': 0.0,                        # minimum photon momentum rapidity
+    'EM_photon_y_f': 0.0,                        # maximum photon momentum rapidity
+    'EM_delta_y_max': 3.0,                       # emit only at momentum rapidities within this of the cell's flow rapidity (<= 0: no cut)
+    'EM_dilepton_mass_i': 1.0,                   # minimum dilepton invariant mass (GeV)
+    'EM_dilepton_mass_f': 3.0,                   # maximum dilepton invariant mass (GeV)
+    'EM_dilepton_y_i': 0.0,                      # minimum dilepton momentum rapidity
+    'EM_dilepton_y_f': 1.0,                      # maximum dilepton momentum rapidity
+    'EM_dileptonType': 0,                        # electron (0), muon (1)
+    'EM_np': 12,                                 # transverse momentum quadrature nodes
+    'EM_nphi': 24,                               # momentum azimuth quadrature nodes
+    'EM_nrapidity': 1,                           # photon momentum rapidity points
+    'EM_nMInv': 11,                              # dilepton invariant mass points
+    'EM_vnOrder': 5,                             # number of Fourier orders, including order zero (EM_nphi >= 2*EM_vnOrder - 1)
+    'EMRate_alphaS': 0.2,                        # strong coupling alpha_s for the QGP photon and dilepton rates
+    'EM_turn_on_dilepton': 1,                    # compute QGP dilepton emission
+    'EM_dilepton_rate_order': 1,                 # QGP dilepton rate: LO (0), NLO (1)
     'output_evolution_data': 0,                   # flag to output evolution history to file
     'output_movie_flag': 0,                       # flag to output evolution file for making movie
     'output_evolution_T_cut': 0.145,              # minimum temperature for outputing fluid cells [GeV]
@@ -148,6 +184,8 @@ hydro_dict = {
     'freeze_Ncell_y_step': 1,              # the step skipped in y direction
     'use_eps_for_freeze_out': 1,                  # flag to use energy density as criteria to find freeze-out surface 0: use temperature, 1: use energy density
 
+    'freezeout_max_utau': 500.,     # stop the run when a freeze-out surface cell has u^tau above it
+                                    # (sound runs stay below about 30); <= 0: no check
     'freeze_eps_flag': 0,           # flag for defining freeze out energy density (only for freezeoutMethod = 4)
                                     # 0: freeze out energy densities are equally spaced between 
                                     #    eps_freeze_min and eps_freeze_max for N_freeze_out surfaces

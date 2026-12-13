@@ -3,7 +3,9 @@
 
 #include "eos_gp.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -26,21 +28,6 @@ EOS_gp::EOS_gp(const int eos_id_in, int l_in, int sigma_in, int T_sw_in,
     set_flag_muB(false);
     set_flag_muS(false);
     set_flag_muQ(false);
-}
-
-EOS_gp::~EOS_gp() {
-    for (int itable = 0; itable < get_number_of_tables(); itable++) {
-        Util::mtx_free(cs2_tb[itable], nb_length[itable], e_length[itable]);
-        Util::mtx_free(entropy_tb[itable], nb_length[itable],
-                       e_length[itable]);
-        Util::mtx_free(energy_tb[itable], nb_length[itable],
-                       e_length[itable]);
-    }
-    if (get_number_of_tables() > 0) {
-        delete[] cs2_tb;
-        delete[] entropy_tb;
-        delete[] energy_tb;
-    }
 }
 
 std::string EOS_gp::table_path() const {
@@ -71,27 +58,21 @@ void EOS_gp::initialize_eos() {
     set_number_of_tables(1);
     resize_table_info_arrays();
     const int ntables = get_number_of_tables();
-    pressure_tb = new double **[ntables];
-    temperature_tb = new double **[ntables];
-    cs2_tb = new double **[ntables];
-    entropy_tb = new double **[ntables];
-    energy_tb = new double **[ntables];
+    pressure_tb.resize(ntables);
+    temperature_tb.resize(ntables);
+    cs2_tb.resize(ntables);
+    entropy_tb.resize(ntables);
+    energy_tb.resize(ntables);
 
     for (int itable = 0; itable < ntables; itable++) {
         nb_length[itable] = 1;  // mu_B = 0: one row in rho_B
         eos_file >> e_length[itable];
         string dummy;
         std::getline(eos_file, dummy);  // rest of the first line
-        pressure_tb[itable] = Util::mtx_malloc(nb_length[itable],
-                                               e_length[itable]);
-        temperature_tb[itable] = Util::mtx_malloc(nb_length[itable],
-                                                  e_length[itable]);
-        cs2_tb[itable] = Util::mtx_malloc(nb_length[itable],
-                                          e_length[itable]);
-        entropy_tb[itable] = Util::mtx_malloc(nb_length[itable],
-                                              e_length[itable]);
-        energy_tb[itable] = Util::mtx_malloc(nb_length[itable],
-                                             e_length[itable]);
+        for (EosTable *tb : {&pressure_tb, &temperature_tb, &cs2_tb,
+                             &entropy_tb, &energy_tb}) {
+            tb->allocate(itable, nb_length[itable], e_length[itable]);
+        }
         string line;
         for (int ii = 0; ii < e_length[itable]; ii++) {
             std::getline(eos_file, line);
@@ -175,19 +156,100 @@ int EOS_gp::find_row(double e) const {
     return i;
 }
 
-double EOS_gp::lookup(double e, double ***table,
+double EOS_gp::lookup(double e, const EosTable &table,
                       double asymptotic_value) const {
     const int N = e_length[0];
     const double *xe = energy_tb[0][0];
     if (e < xe[0] || e >= xe[N - 1]) {
         // below (error) or above (extrapolation) the table
-        return interpolate1D_nonuniform(e, 0, energy_tb, table,
+        return interpolate1D_nonuniform(e, energy_tb, table,
                                         asymptotic_value);
     }
     const double *ye = table[0][0];
     const int i = find_row(e);
     const double frac = (e - xe[i])/(xe[i + 1] - xe[i]);
     return ye[i]*(1.0 - frac) + ye[i + 1]*frac;
+}
+
+double EOS_gp::interpolate1D_nonuniform(
+    double e, const EosTable &table_x, const EosTable &table_y,
+    double asymptotic_value) const {
+    // from luizafperin/MUSIC (main, ad67922)
+    const int N_e = e_length[0];
+    const double *xe = table_x[0][0];
+    const double *ye = table_y[0][0];
+
+    if (e < xe[0]) {
+        std::cerr << "Energy point out of table limits (below)" << std::endl;
+        exit(1);
+    }
+
+    // extrapolation above the table
+    if (e >= xe[N_e - 1]) {
+        const double x0 = xe[N_e - 1];
+        const double y0 = ye[N_e - 1];
+        const double x1 = xe[N_e - 2];
+        const double y1 = ye[N_e - 2];
+        const double slope = (y0 - y1)/(x0 - x1);
+        const double delta = asymptotic_value - y0;
+        if (std::abs(delta) < 1e-12 || std::abs(slope) < 1e-12) {
+            return asymptotic_value;
+        }
+        if (delta*slope <= 0) {
+            std::cerr << "Slope not pointing toward asymptote" << std::endl;
+            exit(1);
+        }
+        const double k = slope/delta;
+        return asymptotic_value - delta*std::exp(-k*(e - x0));
+    }
+
+    // linear interpolation inside the table
+    int i = static_cast<int>(std::upper_bound(xe, xe + N_e, e) - xe) - 1;
+    if (i < 0) i = 0;
+    if (i > N_e - 2) i = N_e - 2;
+    const double frac = (e - xe[i])/(xe[i + 1] - xe[i]);
+    return ye[i]*(1.0 - frac) + ye[i + 1]*frac;
+}
+
+double EOS_gp::table_value(double e, const EosTable &table) const {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    const double *ye = table[0][0];
+    if (e >= xe[N - 1]) return ye[N - 1];
+    const int i = find_row(e);
+    const double frac = (e - xe[i]) / (xe[i + 1] - xe[i]);
+    return ye[i] * (1.0 - frac) + ye[i + 1] * frac;
+}
+
+void EOS_gp::resampled_tables(
+    double dLnE, std::vector<double> &e, std::vector<double> &p,
+    std::vector<double> &T, std::vector<double> &cs2, double v0[3]) const {
+    const int N = e_length[0];
+    const double *xe = energy_tb[0][0];
+    const double e0 = xe[first_positive_row_];
+    const double eTop = xe[N - 1];
+    const double lnSpan = std::log(eTop / e0);
+    const int n = std::max(2, static_cast<int>(std::ceil(lnSpan / dLnE)) + 1);
+    const double dLn = lnSpan / (n - 1);
+    e.resize(n);
+    p.resize(n);
+    T.resize(n);
+    cs2.resize(n);
+    for (int i = 0; i < n; i++) {
+        double ei = e0 * std::exp(i * dLn);
+        if (i == 0) ei = e0;
+        if (i == n - 1) ei = eTop;
+        e[i] = ei;
+        // as get_pressure, get_temperature and get_cs2 inside the table
+        p[i] = std::max(Util::small_eps, table_value(ei, pressure_tb));
+        T[i] = std::max(Util::small_eps, table_value(ei, temperature_tb));
+        cs2[i] = std::max(Util::small_eps, table_value(ei, cs2_tb));
+    }
+    // below e_0: linear from the e = 0 row (0 if the table has none)
+    const bool zeroRow = (first_positive_row_ > 0 && xe[0] == 0.0);
+    v0[0] = zeroRow ? pressure_tb[0][0][0] : 0.0;
+    v0[1] = zeroRow ? temperature_tb[0][0][0] : 0.0;
+    v0[2] = zeroRow ? cs2_tb[0][0][0] : 0.0;
 }
 
 //! dP/de: the slope of the table segment holding e (outside the table, a

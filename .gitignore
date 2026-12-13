@@ -16,5 +16,7 @@ build/
 MUSIChydro
 *.dylib
 *.so
-*.swp
 music_input*
+.vscode/
+input.default
+EOS/neos4D
