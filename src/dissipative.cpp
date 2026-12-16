@@ -698,7 +698,8 @@ void Diss::Make_uWSource(
     double tau_pi =
         (transport_coeffs_.get_shear_relax_time_factor() * shear
          / std::max(epsilon + pressure, small_eps));
-    tau_pi = std::min(10., std::max(3. * DATA.delta_tau, tau_pi));
+    tau_pi = std::min(
+        DATA.shear_relax_time_max, std::max(3. * DATA.delta_tau, tau_pi));
 
     // transport coefficient for nonlinear terms -- shear only terms
     // transport coefficients of a massless gas of single component particles

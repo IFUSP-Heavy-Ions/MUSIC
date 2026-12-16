@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
 #include "util.h"
 
@@ -39,6 +40,8 @@ void TransportCoeffs::check_denominators() const {
         fail("shear_relax_time_factor must be > 0");
     if (!(bulk_relax_time_factor_ > 0.))
         fail("bulk_relax_time_factor must be > 0");
+    if (!(DATA.shear_relax_time_max > 0.))
+        fail("shear_relax_time_max must be > 0");
     if ((shear_T_ == 23 || bulk_T_ == 23) && !(TArr_[1] > TArr_[0]))
         fail("the T grid of the viscosity file must increase");
     if (shear_muB_ == 10 && !(DATA.shear_muBDep_scale > 0.))
@@ -136,7 +139,11 @@ double TransportCoeffs::get_eta_over_s(const double T, const double muB) const {
     } else if (shear_muB_ == 10) {
         eta_over_s *= get_muB_dependence_shear_profile(muB);
     }
-    eta_over_s = std::min(0.5, std::max(0., eta_over_s));
+    // a curve read from a file (option 23) is taken as given; the
+    // parametric forms keep their upper limit of 0.5
+    const double eta_over_s_max =
+        (shear_T_ == 23 ? std::numeric_limits<double>::infinity() : 0.5);
+    eta_over_s = std::min(eta_over_s_max, std::max(0., eta_over_s));
     return eta_over_s;
 }
 

@@ -285,6 +285,8 @@ typedef struct init_data {
     //! multiplicative factors for the relaxation times
     double shear_relax_time_factor;
     double bulk_relax_time_factor;
+    //! upper limit of the shear relaxation time tau_pi [fm]
+    double shear_relax_time_max;
 
     //! Type of bulk relaxation time
     int bulk_relaxation_type;

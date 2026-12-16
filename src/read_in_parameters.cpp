@@ -454,6 +454,9 @@ InitData read_in_parameters(std::string input_file) {
     // Relaxation time factors
     parameter_list.shear_relax_time_factor =
         (getParameter(input_file, "shear_relax_time_factor", 5.0));
+    // upper limit of tau_pi = shear_relax_time_factor*eta/(e + P) [fm]
+    parameter_list.shear_relax_time_max =
+        (getParameter(input_file, "shear_relax_time_max", 10.0));
 
     parameter_list.T_dependent_shear_to_s =
         (getParameter(input_file, "T_dependent_Shear_to_S_ratio", 0));
@@ -1659,6 +1662,9 @@ void writeParameterFile(
     field(
         "shear_relax_time_factor",
         Util::shortestDouble(DATA.shear_relax_time_factor));
+    field(
+        "shear_relax_time_max",
+        Util::shortestDouble(DATA.shear_relax_time_max));
     field(
         "bulk_relax_time_factor",
         Util::shortestDouble(DATA.bulk_relax_time_factor));

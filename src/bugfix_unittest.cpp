@@ -3630,3 +3630,74 @@ TEST_CASE("Cells frozen out at the first time step are per unit rapidity") {
         Evolve::equalTauSurfaceElement(DATA)
         == doctest::Approx(0.4 * 0.6 * 0.25));
 }
+
+TEST_CASE("A viscosity curve read from a file is not limited to 0.5") {
+    // the upper limit 0.5 on eta/s also applied to the curve of option 23,
+    // so a hadron-gas eta/s of order 1 below the crossover could not be run
+    const std::string dir = makeTempDir();
+    REQUIRE(mkdir((dir + "/EOS").c_str(), 0700) == 0);
+    for (int which = 0; which < 2; which++) {
+        std::ofstream f(
+            dir + (which == 0 ? "/EOS/shear_1DGen.bin" : "/EOS/bulk_1DGen.bin"),
+            std::ios::binary);
+        for (int i = 0; i < 100; i++) {
+            const float T = static_cast<float>(0.1 + i * 0.005);
+            const float v = (which == 0 ? (T < 0.15f ? 1.25f : 0.25f) : 0.f);
+            f.write(reinterpret_cast<const char *>(&T), sizeof(float));
+            f.write(reinterpret_cast<const char *>(&v), sizeof(float));
+        }
+    }
+    InitData DATA = defaultParameters(
+        "T_dependent_Shear_to_S_ratio 23\nT_dependent_zeta_over_s 23\n");
+    inDirectory(dir, [&]() {
+        TransportCoeffs coeffs(DATA);
+        CHECK(coeffs.get_eta_over_s(0.12 / Util::hbarc, 0.)
+              == doctest::Approx(1.25));
+        CHECK(coeffs.get_eta_over_s(0.30 / Util::hbarc, 0.)
+              == doctest::Approx(0.25));
+    });
+    // the parametric forms keep the limit
+    InitData constant = defaultParameters("Shear_to_S_ratio 0.8\n");
+    TransportCoeffs coeffs(constant);
+    CHECK(coeffs.get_eta_over_s(0.2 / Util::hbarc, 0.) == doctest::Approx(0.5));
+}
+
+TEST_CASE("shear_relax_time_max sets the upper limit of tau_pi") {
+    // tau_pi = b_pi eta/(e + P) was limited to 10 fm by a constant in the
+    // code; where the limit binds inside the fluid (b_pi eta/(sT) > 10 fm),
+    // observables have a kink as a function of eta/s
+    CHECK(defaultParameters().shear_relax_time_max == doctest::Approx(10.));
+    // a cell at rest with shear stress and no gradients: the source is
+    // -W/tau_pi, and b_pi (eta/s)/T = 5*0.08/0.01 fm = 40 fm
+    auto source = [](const std::string &extra) {
+        InitData DATA = defaultParameters(
+            "Include_Shear_Visc_Yes_1_No_0 1\nShear_to_S_ratio 0.08\n"
+            "Include_second_order_terms 0\n" + extra);
+        EOS eos(0);
+        Diss diss(eos, DATA);
+        Cell_small cell;
+        cell.epsilon = 3e-3;
+        cell.Wmunu[4] = 1e-4;   // xx
+        cell.Wmunu[7] = -1e-4;  // yy
+        ThermalVec thermalVec = {0.};
+        thermalVec[0] = 3e-3;         // e
+        thermalVec[2] = 1e-3;         // P
+        thermalVec[5] = 1. / 3.;      // cs^2
+        thermalVec[6] = 0.01;         // T
+        thermalVec[12] = 4e-3 / 0.01; // s
+        DumuVec a = {0.};
+        VelocityShearVec sigma = {0.};
+        VorticityVec omega = {0.};
+        std::array<double, 5> terms = {0.};
+        diss.Make_uWSource(1.0, cell, 0., a, sigma, omega, thermalVec, terms);
+        return terms;
+    };
+    const auto capped = source("");
+    const auto raised = source("shear_relax_time_max 100.\n");
+    const auto low = source("shear_relax_time_max 4.\n");
+    // index 0 is W^xx (1d index 4)
+    REQUIRE(capped[0] != 0.);
+    CHECK(capped[0] == doctest::Approx(-1e-4 / 10.));
+    CHECK(raised[0] == doctest::Approx(-1e-4 / 40.));
+    CHECK(low[0] == doctest::Approx(-1e-4 / 4.));
+}

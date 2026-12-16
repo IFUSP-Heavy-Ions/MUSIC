@@ -573,6 +573,8 @@ std::string DeviceHydro::unsupportedReason() const {
     if (!DATA.viscosity_flag) return ("");
     if (DATA.T_dependent_shear_to_s == 23 || DATA.T_dependent_bulk_to_s == 23)
         return ("transport coefficients from files are not on the device");
+    if (DATA.shear_relax_time_max != 10.)
+        return ("shear_relax_time_max other than 10 fm is not on the device");
     return ("");
 }
 
